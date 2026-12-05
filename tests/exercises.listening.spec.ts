@@ -335,6 +335,52 @@ test('shows listening generation failures and re-enables generation', async ({
   expectNoRouteErrors(dashboardProgress.calls);
 });
 
+test('expired authentication during listening generation redirects to login', async ({
+  page,
+}) => {
+  const { token } = await setupAuthenticatedListeningPage(page);
+  await mockPracticeConfig(page);
+  await mockQuota(page, { token });
+
+  const listeningCalls = await routeApi(page, '**/api/exercises/listening', {
+    method: 'POST',
+    status: 401,
+    response: apiFailure('Authentication required. Please sign in.'),
+  });
+
+  await page.goto('/app/listening');
+  await page.getByRole('button', { name: /Generate listening exercise/ }).click();
+
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByText('Your session has expired. Please sign in again.')).toBeVisible();
+  expect(listeningCalls).toHaveLength(1);
+  expectNoRouteErrors(listeningCalls);
+});
+
+for (const status of [403, 502]) {
+  test(`listening generation HTTP ${status} does not log the user out`, async ({
+    page,
+  }) => {
+    const { token } = await setupAuthenticatedListeningPage(page);
+    await mockPracticeConfig(page);
+    await mockQuota(page, { token });
+
+    const listeningCalls = await routeApi(page, '**/api/exercises/listening', {
+      method: 'POST',
+      status,
+      response: apiFailure('Could not generate listening exercise.'),
+    });
+
+    await page.goto('/app/listening');
+    await page.getByRole('button', { name: /Generate listening exercise/ }).click();
+
+    await expect(page.getByRole('alert')).toHaveText('Could not generate listening exercise.');
+    await expect(page).toHaveURL(/\/app\/listening$/);
+    await expect(page.getByRole('button', { name: /Generate listening exercise/ })).toBeEnabled();
+    expectNoRouteErrors(listeningCalls);
+  });
+}
+
 test('disables listening generation when LISTENING quota is exhausted', async ({
   page,
 }) => {

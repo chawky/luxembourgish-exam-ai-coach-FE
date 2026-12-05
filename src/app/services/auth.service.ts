@@ -193,10 +193,14 @@ export class AuthService {
       .pipe(this.requireSuccess('Could not reset password.'));
   }
 
-  logout() {
+  clearLocalSession(): void {
     this.currentUserRequest = undefined;
     this.clearUserScopedCaches();
     this.currentUser.set(null);
+  }
+
+  logout() {
+    this.clearLocalSession();
 
     return this.https.post<ApiResponse<null>>(this.url + '/logout', {}).pipe(
       map(() => null),
@@ -209,22 +213,28 @@ export class AuthService {
       return this.currentUserRequest;
     }
 
-    this.currentUserRequest = this.https
+    const request: Observable<User | null> = this.https
       .get<ApiResponse<ResponseUserDto | null>>(this.url + '/me')
       .pipe(
         this.requireSuccess('Could not load current user.'),
         map((response) => {
           const user = response.data ? this.toCurrentUser(response.data) : null;
-          this.currentUser.set(user);
+          // Ignore a response from a request invalidated by logout or a new login.
+          if (this.currentUserRequest === request) {
+            this.currentUser.set(user);
+          }
           return user;
         }),
         finalize(() => {
-          this.currentUserRequest = undefined;
+          if (this.currentUserRequest === request) {
+            this.currentUserRequest = undefined;
+          }
         }),
         shareReplay({ bufferSize: 1, refCount: false }),
       );
 
-    return this.currentUserRequest;
+    this.currentUserRequest = request;
+    return request;
   }
 
   updateProfile(data: UpdateProfileRequest) {
